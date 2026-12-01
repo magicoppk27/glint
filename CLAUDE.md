@@ -88,7 +88,12 @@ Goal of this file: "clone my glint repo, build and install it" should work in on
 - Settings (`SettingsWindow.swift`): panes General, Appearance, Presenting, Shortcuts, Permissions, About; layout
   `settingsLayout` = tabs | sidebar; last pane in `settingsPane`. Permissions pane rechecks every 1.5 s while open.
 - Real-pixel design review: `open -W -n --env GLINT_DESIGN=/tmp/d /Applications/Glint.app` saves Home, editor, draw
-  toolbar, toast (each look, light/dark) and Settings (both layouts). Glass only shows in real screen captures.
+  toolbar, toast (each look, light/dark) and Settings (both layouts), plus Window-mode captures and inactive editor
+  shots. Glass only shows in real screen captures. `GLINT_SETTINGS_SHOT=/tmp/s` opens the real Settings window (current
+  layout), captures it active and inactive and prints its title-bar view tree.
+- Clear Glass title bar: the `NSGlassEffectView` lives in the window frame under the title bar (`WindowGlass`), the
+  Settings sidebar material is hidden (`SidebarMaterial`), and `ButtonWell` puts a faint pill behind the window buttons.
+  Without these the buttons, toolbar tabs and title vanish, and inactive (gray) buttons disappear on light glass.
 
 ## Gotchas already solved
 - Area capture is drag-only; Window mode picks windows. Captures include Glint's own windows; transient helpers are tagged `GlintChrome.id` and excluded.

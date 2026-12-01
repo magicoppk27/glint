@@ -65,6 +65,7 @@ struct SettingsView: View {
                     Label(p.title, systemImage: p.symbol).tag(p)
                 }
                 .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 220)
+                .background(SidebarMaterial(hidden: clear))
             } detail: {
                 (SettingsPane(rawValue: pane) ?? .general).view
                     .navigationTitle((SettingsPane(rawValue: pane) ?? .general).title)
@@ -79,6 +80,25 @@ struct SettingsView: View {
             .frame(width: 600, height: 580)
         }
     }
+}
+
+/// In Clear Glass the sidebar is part of the one sheet of glass. Its own material would also cover the
+/// window buttons: a see-through window draws the sidebar over the title bar.
+private struct SidebarMaterial: NSViewRepresentable {
+    let hidden: Bool
+
+    final class Probe: NSView {
+        var hideMaterial = false { didSet { apply() } }
+        override func viewDidMoveToWindow() { DispatchQueue.main.async { self.apply() } }
+        func apply() {
+            var v = superview
+            while let s = v, !(s.subviews.contains { $0 is NSVisualEffectView }) { v = s.superview }
+            v?.subviews.compactMap { $0 as? NSVisualEffectView }.forEach { $0.isHidden = hideMaterial }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ v: Probe, context: Context) { v.hideMaterial = hidden }
 }
 
 // MARK: - Appearance

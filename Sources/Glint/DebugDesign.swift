@@ -31,6 +31,7 @@ enum DebugDesign {
                         home.level = .floating // keep other apps from covering it mid-capture
                         await wait(0.6)
                         await capture(home.frame, "\(dir)/home-\(look.rawValue)-\(mode).png")
+                        await captureWindow(home, "\(dir)/home-\(look.rawValue)-\(mode)-window.png")
                         home.level = .normal
                     }
                     if let f = shot {
@@ -42,6 +43,13 @@ enum DebugDesign {
                             w.level = .floating
                             await wait(0.8)
                             await capture(w.frame, "\(dir)/editor-\(look.rawValue)-\(mode).png")
+                            await captureWindow(w, "\(dir)/editor-\(look.rawValue)-\(mode)-window.png")
+                            // Inactive: another app in front, the window still showing.
+                            NSApp.deactivate()
+                            await wait(0.8)
+                            await capture(w.frame, "\(dir)/editor-\(look.rawValue)-\(mode)-inactive.png")
+                            await captureWindow(w, "\(dir)/editor-\(look.rawValue)-\(mode)-inactive-window.png")
+                            NSApp.activate(ignoringOtherApps: true)
                             w.close()
                         }
                     }
@@ -90,7 +98,41 @@ enum DebugDesign {
         }
     }
 
+    /// GLINT_SETTINGS_SHOT=<dir>: the real Settings window, active and inactive, plus what sits in its title bar.
+    static func settings(into dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        Task { @MainActor in
+            await wait(1.5)
+            NSApp.activate(ignoringOtherApps: true)
+            // The Settings… menu item, as a click would.
+            if let app = NSApp.mainMenu?.items.first?.submenu, let i = app.items.firstIndex(where: { $0.keyEquivalent == "," }) { app.performActionForItem(at: i) }
+            await wait(1.5)
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }) else { print("SETTINGS none"); NSApp.terminate(nil); return }
+            w.level = .floating
+            await capture(w.frame, "\(dir)/settings-active.png")
+            NSApp.deactivate()
+            await wait(0.8)
+            await capture(w.frame, "\(dir)/settings-inactive.png")
+            func dump(_ v: NSView, _ depth: Int) {
+                guard depth < 7 else { return }
+                if v.frame.maxY > (v.superview?.bounds.height ?? 0) - 90 || depth < 3 {
+                    print(String(repeating: "  ", count: depth) + "\(type(of: v)) \(v.frame.integral) hidden=\(v.isHidden) alpha=\(v.alphaValue)")
+                }
+                v.subviews.forEach { dump($0, depth + 1) }
+            }
+            if let frame = w.contentView?.superview { dump(frame, 0) }
+            print("SETTINGS done")
+            NSApp.terminate(nil)
+        }
+    }
+
     static func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+
+    /// The window as Glint's Window capture sees it.
+    static func captureWindow(_ w: NSWindow, _ path: String) async {
+        guard let (img, _) = try? await CaptureService.shared.captureWindow(CGWindowID(w.windowNumber)) else { print("DESIGN miss \(path)"); return }
+        try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
 
     /// Real screen pixels of a rectangle (Cocoa coordinates), nothing excluded.
     static func capture(_ rect: CGRect, _ path: String) async {

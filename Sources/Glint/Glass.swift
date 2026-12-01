@@ -217,17 +217,34 @@ struct WindowBackdrop: View {
 }
 
 /// The whole window as one sheet of system glass (Clear Glass).
+///
+/// The glass goes into the window frame, behind the content and the title bar. Inside the content it
+/// would draw over the title bar: the window buttons, toolbar tabs and title (Settings) disappear.
 private struct WindowGlass: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        if #available(macOS 26, *) {
-            let g = NSGlassEffectView()
-            g.style = .regular
-            g.cornerRadius = 0
-            return g
+    final class Probe: NSView {
+        weak var glass: NSView?
+        override func viewDidMoveToWindow() {
+            guard glass == nil, let content = window?.contentView, let frame = content.superview else { return }
+            if #available(macOS 26, *) {
+                let g = NSGlassEffectView()
+                g.style = .regular
+                g.cornerRadius = 0
+                g.frame = frame.bounds
+                g.autoresizingMask = [.width, .height]
+                frame.addSubview(g, positioned: .below, relativeTo: frame.subviews.first)
+                glass = g
+                // SwiftUI windows keep the title bar under the content; in a see-through window the
+                // sidebar's material then covers the window buttons. Put the title bar on top.
+                if let bar = window?.standardWindowButton(.closeButton)?.superview?.superview, bar.superview === frame {
+                    frame.addSubview(bar, positioned: .above, relativeTo: nil)
+                }
+            }
         }
-        return NSView()
     }
-    func updateNSView(_ v: NSView, context: Context) {}
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ v: Probe, context: Context) {}
+    static func dismantleNSView(_ v: Probe, coordinator: ()) { v.glass?.removeFromSuperview() }
 }
 
 /// Glass can only show the desktop when the window itself is see-through; the other looks put the
@@ -247,9 +264,34 @@ private struct WindowOpacity: NSViewRepresentable {
         v.apply = { w in
             w.isOpaque = !clear
             w.backgroundColor = clear ? .clear : solid
+            ButtonWell.set(clear, in: w)
         }
         if let w = v.window { v.apply?(w) }
     }
+}
+
+/// A faint pill behind the close, minimize and zoom buttons. In an inactive window macOS draws them
+/// light gray, which all but vanishes on clear glass; the pill keeps them findable.
+private final class ButtonWell: NSView {
+    static func set(_ on: Bool, in w: NSWindow) {
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { w.standardWindowButton($0) }
+        guard let first = buttons.first, let bar = first.superview else { return }
+        let old = bar.subviews.first { $0 is ButtonWell }
+        guard on else { old?.removeFromSuperview(); return }
+        let frame = buttons.map(\.frame).reduce(first.frame) { $0.union($1) }.insetBy(dx: -5, dy: -4)
+        let well = old ?? ButtonWell()
+        well.frame = frame
+        well.autoresizingMask = [.maxXMargin, .minYMargin]
+        if old == nil { bar.addSubview(well, positioned: .below, relativeTo: first) }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.cornerRadius = bounds.height / 2
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        layer?.backgroundColor = NSColor(white: dark ? 0 : 0.35, alpha: dark ? 0.28 : 0.16).cgColor
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private struct BehindWindowBlur: NSViewRepresentable {
