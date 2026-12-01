@@ -89,6 +89,7 @@ private struct SidebarMaterial: NSViewRepresentable {
 
     final class Probe: NSView {
         var hideMaterial = false { didSet { apply() } }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() { DispatchQueue.main.async { self.apply() } }
         func apply() {
             var v = superview

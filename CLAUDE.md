@@ -94,6 +94,12 @@ Goal of this file: "clone my glint repo, build and install it" should work in on
 - Clear Glass title bar: the `NSGlassEffectView` lives in the window frame under the title bar (`WindowGlass`), the
   Settings sidebar material is hidden (`SidebarMaterial`), and `ButtonWell` puts a faint pill behind the window buttons.
   Without these the buttons, toolbar tabs and title vanish, and inactive (gray) buttons disappear on light glass.
+  The glass is added a run-loop turn after the window is set up, and the title bar is moved back above the content
+  if a see-through window came up with it underneath (seen on the editor after an Area capture: the canvas took the
+  close button's clicks).
+- `GLINT_CLOSE_TEST=1` clicks the real close button of Home, editor and Settings (plain, Glint in the background,
+  after a click inside); `GLINT_CLOSE_TEST=capture` does Screen and Area captures and closes each editor. A Settings
+  window in the Sidebar layout needs two clicks to close while Glint is in the background, in every look (system).
 
 ## Gotchas already solved
 - Area capture is drag-only; Window mode picks windows. Captures include Glint's own windows; transient helpers are tagged `GlintChrome.id` and excluded.

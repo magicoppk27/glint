@@ -312,6 +312,97 @@ enum DebugPresent {
         }
     }
 
+    /// GLINT_CLOSE_TEST=1: real clicks on the close button of Home, the editor and Settings, several rounds.
+    static func closeTest() {
+        Task { @MainActor in
+            await wait(1.5)
+            guard AXIsProcessTrusted() else { print("CLOSE FAIL no accessibility"); NSApp.terminate(nil); return }
+            let mouse = NSEvent.mouseLocation
+            let primaryH = NSScreen.screens[0].frame.height
+            func cg(_ q: CGPoint) -> CGPoint { CGPoint(x: q.x, y: primaryH - q.y) }
+            let src = CGEventSource(stateID: .hidSystemState)
+            func click(_ q: CGPoint) async {
+                CGWarpMouseCursorPosition(cg(q))
+                await wait(0.15)
+                CGEvent(mouseEventSource: src, mouseType: .leftMouseDown, mouseCursorPosition: cg(q), mouseButton: .left)?.post(tap: .cghidEventTap)
+                await wait(0.05)
+                CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: cg(q), mouseButton: .left)?.post(tap: .cghidEventTap)
+                await wait(0.6)
+            }
+            func tryClose(_ name: String, _ w: NSWindow?) async {
+                guard let w, let b = w.standardWindowButton(.closeButton) else { print("CLOSE FAIL \(name) no window"); return }
+                let inWin = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: nil)
+                let p = w.convertPoint(toScreen: inWin)
+                let hitView = w.contentView?.superview?.hitTest(w.contentView!.superview!.convert(inWin, from: nil))
+                let top = NSWindow.windowNumber(at: p, belowWindowWithWindowNumber: 0)
+                print("CLOSE info \(name) hit=\(hitView.map { String(describing: type(of: $0)) } ?? "nil") topWindow=\(top == w.windowNumber) enabled=\(b.isEnabled)")
+                await click(p)
+                print("CLOSE \(w.isVisible ? "FAIL" : "PASS") \(name)")
+            }
+            if ProcessInfo.processInfo.environment["GLINT_CLOSE_TEST"] == "capture" {
+                // The real flow: a capture opens the editor, then its close button is clicked.
+                for round in 1...6 {
+                    let area = round > 3
+                    let before = EditorWindowController.open.count
+                    if area {
+                        AppController.shared.run(.area)
+                        await wait(1.5)
+                        let c = CGPoint(x: NSScreen.withMouse.frame.midX, y: NSScreen.withMouse.frame.midY)
+                        CGEvent(mouseEventSource: src, mouseType: .leftMouseDown, mouseCursorPosition: cg(c), mouseButton: .left)?.post(tap: .cghidEventTap)
+                        for i in 1...10 { await wait(0.02); CGEvent(mouseEventSource: src, mouseType: .leftMouseDragged, mouseCursorPosition: cg(CGPoint(x: c.x + CGFloat(i) * 40, y: c.y - CGFloat(i) * 30)), mouseButton: .left)?.post(tap: .cghidEventTap) }
+                        CGEvent(mouseEventSource: src, mouseType: .leftMouseUp, mouseCursorPosition: cg(CGPoint(x: c.x + 400, y: c.y - 300)), mouseButton: .left)?.post(tap: .cghidEventTap)
+                    } else {
+                        AppController.shared.run(.fullscreen)
+                    }
+                    await wait(2)
+                    guard EditorWindowController.open.count > before, let w = EditorWindowController.open.last?.window else { print("CLOSE FAIL \(area ? "area" : "screen") \(round): no editor"); continue }
+                    let others = NSApp.windows.filter { $0.isVisible && $0 !== w && $0.level.rawValue > w.level.rawValue }.map { "\(type(of: $0)) lvl=\($0.level.rawValue) alpha=\($0.alphaValue) ignores=\($0.ignoresMouseEvents) \($0.frame)" }
+                    _ = others
+                    if let f = w.contentView?.superview { print("CLOSE order \(round): " + f.subviews.map { "\(String(describing: type(of: $0)).prefix(30))" }.joined(separator: " < ")) }
+                    await tryClose("\(area ? "area" : "screen") capture \(round)", w)
+                }
+                CGWarpMouseCursorPosition(cg(mouse))
+                print("CLOSE done")
+                NSApp.terminate(nil)
+                return
+            }
+            // Rounds: plain; Glint in the background (Finder in front); after a click inside the window.
+            func background() async {
+                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
+                await wait(0.8)
+            }
+            func clickInside(_ w: NSWindow?) async {
+                guard let w else { return }
+                await click(CGPoint(x: w.frame.minX + 120, y: w.frame.maxY - 140))
+            }
+            for round in 1...3 {
+                print("CLOSE round \(round) \(["plain", "background", "after inside click"][round - 1])")
+                HomeWindow.show()
+                await wait(0.8)
+                if round == 2 { await background() }
+                if round == 3 { await clickInside(HomeWindow.window) }
+                await tryClose("home", HomeWindow.window)
+                if let f = try? await CaptureService.shared.freeze([NSScreen.withMouse]).first {
+                    EditorWindowController.show(Shot(image: f.image, scale: f.scale))
+                    await wait(0.8)
+                    if round == 2 { await background() }
+                    if round == 3 { await clickInside(EditorWindowController.open.last?.window) }
+                    await tryClose("editor", EditorWindowController.open.last?.window)
+                }
+                NSApp.activate(ignoringOtherApps: true)
+                if let app = NSApp.mainMenu?.items.first?.submenu, let i = app.items.firstIndex(where: { $0.keyEquivalent == "," }) { app.performActionForItem(at: i) }
+                await wait(1.2)
+                let settings = NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }
+                if round == 2 { await background() }
+                if round == 3 { await clickInside(settings) }
+                await tryClose("settings", settings)
+            }
+            CGWarpMouseCursorPosition(cg(mouse))
+            print("CLOSE done")
+            NSApp.terminate(nil)
+        }
+    }
+
     /// GLINT_DRAW_KEY_TEST=1: presses the real Draw on Screen shortcut and checks that drawing opens.
     static func drawKeyTest() {
         Task { @MainActor in

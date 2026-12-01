@@ -223,7 +223,12 @@ struct WindowBackdrop: View {
 private struct WindowGlass: NSViewRepresentable {
     final class Probe: NSView {
         weak var glass: NSView?
-        override func viewDidMoveToWindow() {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        // After the window finishes setting up: added mid-setup, the content can end up above the title bar
+        // and take the window buttons' clicks.
+        override func viewDidMoveToWindow() { DispatchQueue.main.async { self.install() } }
+
+        private func install() {
             guard glass == nil, let content = window?.contentView, let frame = content.superview else { return }
             if #available(macOS 26, *) {
                 let g = NSGlassEffectView()
@@ -233,10 +238,12 @@ private struct WindowGlass: NSViewRepresentable {
                 g.autoresizingMask = [.width, .height]
                 frame.addSubview(g, positioned: .below, relativeTo: frame.subviews.first)
                 glass = g
-                // SwiftUI windows keep the title bar under the content; in a see-through window the
-                // sidebar's material then covers the window buttons. Put the title bar on top.
-                if let bar = window?.standardWindowButton(.closeButton)?.superview?.superview, bar.superview === frame {
-                    frame.addSubview(bar, positioned: .above, relativeTo: nil)
+                // A see-through window can come up with its title bar under the content; the content (the
+                // editor canvas, the Settings sidebar) then takes the window buttons' clicks.
+                if let bar = window?.standardWindowButton(.closeButton)?.superview?.superview, bar.superview === frame,
+                   let b = frame.subviews.firstIndex(of: bar), let c = frame.subviews.firstIndex(of: content), b < c {
+                    bar.removeFromSuperview()
+                    frame.addSubview(bar)
                 }
             }
         }
@@ -256,6 +263,7 @@ private struct WindowOpacity: NSViewRepresentable {
     final class Probe: NSView {
         var apply: ((NSWindow) -> Void)?
         override func viewDidMoveToWindow() { if let w = window { apply?(w) } }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil } // it spans the title bar: never take its clicks
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }

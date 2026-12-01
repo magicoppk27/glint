@@ -194,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let dir = ProcessInfo.processInfo.environment["GLINT_PRESENT_TEST"] { DebugPresent.run(into: dir) }
         if let dir = ProcessInfo.processInfo.environment["GLINT_DESIGN"] { DebugDesign.run(into: dir) }
         if let dir = ProcessInfo.processInfo.environment["GLINT_SETTINGS_SHOT"] { DebugDesign.settings(into: dir) }
+        if ProcessInfo.processInfo.environment["GLINT_CLOSE_TEST"] != nil { DebugPresent.closeTest() }
         if ProcessInfo.processInfo.environment["GLINT_DRAW_CLICK_TEST"] != nil { DebugPresent.drawClickTest() }
         if ProcessInfo.processInfo.environment["GLINT_DRAW_KEY_TEST"] != nil { DebugPresent.drawKeyTest() }
         // GLINT_CLOSE_HOME=1: close the home window shortly after launch (reopen testing).
