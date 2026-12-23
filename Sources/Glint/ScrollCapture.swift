@@ -28,15 +28,18 @@ final class ScrollSession: ObservableObject {
     private var running = true
     private var lastGrowth = Date()
     private let maxHeightPx = 40_000
+    private let deliver: @MainActor (CGImage, CGFloat) -> Void
 
-    static func start(screen: NSScreen, local: CGRect) {
+    static func start(screen: NSScreen, local: CGRect,
+                      deliver: @escaping @MainActor (CGImage, CGFloat) -> Void = { AppController.shared.deliver($0, scale: $1) }) {
         guard active == nil else { return }
-        let s = ScrollSession(screen: screen, local: local)
+        let s = ScrollSession(screen: screen, local: local, deliver: deliver)
         active = s
         Task { await s.run() }
     }
 
-    private init(screen: NSScreen, local: CGRect) {
+    private init(screen: NSScreen, local: CGRect, deliver: @escaping @MainActor (CGImage, CGFloat) -> Void) {
+        self.deliver = deliver
         self.screen = screen
         self.local = local.integral
         self.global = self.local.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
@@ -47,15 +50,15 @@ final class ScrollSession: ObservableObject {
     private func run() async {
         // Auto-scrolling posts scroll events, which macOS gates behind Accessibility.
         autoScroll = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        showChrome()
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let id = screen.displayID, let display = content.displays.first(where: { $0.displayID == id }) else { throw CaptureError.noDisplay }
-            filter = SCContentFilter(display: display, excludingWindows: CaptureService.chromeWindows(in: content))
+            filter = try await filterWithoutChrome()
         } catch {
             Toast.show(error.localizedDescription, symbol: "exclamationmark.triangle.fill")
+            running = false
             teardown(); return
         }
-        showChrome()
+        guard running else { return } // cancelled meanwhile
         if autoScroll {
             CGWarpMouseCursorPosition(cgPoint(NSPoint(x: global.midX, y: global.midY)))
             startScrolling()
@@ -74,6 +77,23 @@ final class ScrollSession: ObservableObject {
             // At the end of the page nothing moves any more: wrap up on our own.
             if autoScroll, !paused, Date().timeIntervalSince(lastGrowth) > 2.2, heightPx > 0 { finish(); break }
             try? await Task.sleep(nanoseconds: 70_000_000)
+        }
+    }
+
+    /// The display without Glint's helper windows. Only windows already on screen can be left out, so this
+    /// waits until the frame and the control bar are listed.
+    private func filterWithoutChrome() async throws -> SCContentFilter {
+        let own = Set([border, hud].compactMap { $0.map { CGWindowID($0.windowNumber) } })
+        var attempt = 0
+        while true {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let id = screen.displayID, let display = content.displays.first(where: { $0.displayID == id }) else { throw CaptureError.noDisplay }
+            let chrome = CaptureService.chromeWindows(in: content)
+            attempt += 1
+            if own.isSubset(of: chrome.map(\.windowID)) || attempt == 20 {
+                return SCContentFilter(display: display, excludingWindows: chrome)
+            }
+            try await Task.sleep(nanoseconds: 30_000_000)
         }
     }
 
@@ -129,6 +149,7 @@ final class ScrollSession: ObservableObject {
         let pad: CGFloat = 4
         let b = makeFloatingPanel(size: global.size, level: .statusBar)
         b.ignoresMouseEvents = true
+        b.animationBehavior = .none // the opening zoom would draw it inside the region
         b.setFrame(global.insetBy(dx: -pad, dy: -pad), display: false)
         b.contentView = NSHostingView(rootView:
             RoundedRectangle(cornerRadius: 6)
@@ -176,7 +197,7 @@ final class ScrollSession: ObservableObject {
                 Toast.show("Nothing captured — try scrolling a scrollable area", symbol: "exclamationmark.triangle.fill"); return
             }
             if wide, let r = rotateQuarter(img, clockwise: false) { img = r }
-            AppController.shared.deliver(img, scale: scale)
+            deliver(img, scale)
         }
     }
 

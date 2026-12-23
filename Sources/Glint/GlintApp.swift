@@ -189,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Library.shared.reload()
         if let dir = ProcessInfo.processInfo.environment["GLINT_SNAPSHOT"] { DebugSnapshot.run(into: dir) }
         if let dir = ProcessInfo.processInfo.environment["GLINT_STITCH_TEST"] { DebugSnapshot.stitchTest(into: dir) }
+        if let dir = ProcessInfo.processInfo.environment["GLINT_SCROLL_TEST"] { DebugScroll.run(into: dir) }
         if ProcessInfo.processInfo.environment["GLINT_HOTKEY_TEST"] != nil { DebugSnapshot.hotkeyTest() }
         if ProcessInfo.processInfo.environment["GLINT_PERF"] != nil { DebugSnapshot.perfTest() }
         if let dir = ProcessInfo.processInfo.environment["GLINT_PRESENT_TEST"] { DebugPresent.run(into: dir) }

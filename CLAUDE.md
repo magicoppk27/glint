@@ -102,6 +102,9 @@ Goal of this file: "clone my glint repo, build and install it" should work in on
   window in the Sidebar layout needs two clicks to close while Glint is in the background, in every look (system).
 
 ## Gotchas already solved
+- Scrolling capture builds its filter after the dashed frame and control bar are on screen and listed (a filter can only
+  exclude existing windows); otherwise both land in the picture and the bar breaks the stitch. `GLINT_SCROLL_TEST=<dir>`
+  (through `open`, needs Accessibility, hands off the mouse) checks this on a real scrolling window.
 - Area capture is drag-only; Window mode picks windows. Captures include Glint's own windows; transient helpers are tagged `GlintChrome.id` and excluded.
 - The editor canvas spans the transparent title bar, so it drags the window itself (`performDrag`).
 - Editor Copy copies and closes silently; captures remain in Recent captures.
